@@ -3,6 +3,10 @@
 Versions stay below 1.0.0 until the new sync design rolls out; that release will be 1.0.0.
 Last number for fixes, middle number for new features.
 
+## 1.1.3 — 2026-11-30
+
+- When two elements are linked to the same Planner column (for example, the same hymn used twice), both now fill in from the Planner. Before, only the first one did.
+
 ## 1.1.2 — 2026-11-10
 
 - Earlier versions of a service are now under Import/Export → 🕘 Earlier Versions, for the service that's open, instead of a 🕘 button on every service in the Services panel.

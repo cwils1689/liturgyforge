@@ -1934,7 +1934,7 @@
   </footer>
 </div>
 
-<script src="sync.js?v=1.1.2"></script>
+<script src="sync.js?v=1.1.3"></script>
 <script>
 const ICONS = {
   welcome: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="3" width="12" height="18" rx="1"/><circle cx="13.5" cy="12" r="1"/><path d="M17 3v18"/></svg>',
@@ -10268,11 +10268,6 @@ document.getElementById('scheduleLoadInput').addEventListener('change', function
   e.target.value = '';
 });
 
-function findByScheduleKey(key){
-  for(const m of state) for(const el of m.elements) if(el.scheduleKey === key) return el;
-  return null;
-}
-
 /* ---------------------------------------------------------------------
    Builder → Schedule sync (the reverse direction of applyScheduleForDate).
    Whenever a scheduleKey'd element changes in the Builder — a hymn is
@@ -10342,27 +10337,29 @@ async function applyScheduleForDate(dateStr, onlyKey){
   // blip, bad reference) the field keeps showing what it had rather than
   // going blank with no fetch error surfaced (autoFetchEsvFor* fail silently).
   const fetchTargets = [];
+  // Every element linked to a column gets its value, not just the first
+  // one found — the same Planner cell can feed more than one element.
   const setRef = (key, value) => {
-    if(value){
-      const el = findByScheduleKey(key);
-      if(el && el.reference !== value){ el.reference = value; fetchTargets.push({ id: el.id }); }
+    if(!value) return;
+    for(const el of findAllByScheduleKey(key)){
+      if(el.reference !== value){ el.reference = value; fetchTargets.push({ id: el.id }); }
     }
   };
   const setHymn = (key, value) => {
     if(!value) return;
-    const el = findByScheduleKey(key);
-    if(!el) return;
     const parsed = parseHymnString(value);
-    if(parsed){ el.hymnNumber = parsed.num; el.hymnTitle = parsed.title; }
+    if(!parsed) return;
+    for(const el of findAllByScheduleKey(key)){ el.hymnNumber = parsed.num; el.hymnTitle = parsed.title; }
   };
-  const setMinister = (key, value) => { if(value){ const el = findByScheduleKey(key); if(el) el.minister = value; } };
+  const setMinister = (key, value) => { if(value){ for(const el of findAllByScheduleKey(key)) el.minister = value; } };
 
   setRef('scripture', entry.scripture);
   if(entry.collect){
-    const col = findByScheduleKey('collect');
-    if(col && col.variants && col.variants.length){
-      const active = col.variants.find(v => v.id === col.activeVariantId) || col.variants[0];
-      active.content = entry.collect;
+    for(const col of findAllByScheduleKey('collect')){
+      if(col.variants && col.variants.length){
+        const active = col.variants.find(v => v.id === col.activeVariantId) || col.variants[0];
+        active.content = entry.collect;
+      }
     }
   }
   setHymn('hymn1', entry.hymn1);
@@ -10371,20 +10368,19 @@ async function applyScheduleForDate(dateStr, onlyKey){
   setRef('prayerVerse', entry.prayerVerse);
   setRef('assuranceVerse', entry.assuranceVerse);
   setMinister('lectionaryReader', entry.lectionaryReader);
-  const pp = findByScheduleKey('pastoralPrayer');
-  if(pp && pp.sections){
+  for(const pp of findAllByScheduleKey('pastoralPrayer')){
+    if(!pp.sections) continue;
     if(entry.opening){ const s=pp.sections.find(s=>s.key==='opening'); if(s.reference!==entry.opening){ s.reference=entry.opening; fetchTargets.push({ id: pp.id, key:'opening' }); } }
     if(entry.thanksgiving){ const s=pp.sections.find(s=>s.key==='thanksgiving'); if(s.reference!==entry.thanksgiving){ s.reference=entry.thanksgiving; fetchTargets.push({ id: pp.id, key:'thanksgiving' }); } }
     if(entry.petitions){ const s=pp.sections.find(s=>s.key==='petitions'); if(s.reference!==entry.petitions){ s.reference=entry.petitions; fetchTargets.push({ id: pp.id, key:'petitions' }); } }
   }
   setHymn('hymn4', entry.hymn4);
-  const sermon = findByScheduleKey('sermon');
-  if(sermon){
+  for(const sermon of findAllByScheduleKey('sermon')){
     if(entry.sermonSeries) sermon.series = entry.sermonSeries;
     if(entry.sermonText) sermon.passageReference = entry.sermonText;
     if(entry.preacher) sermon.minister = entry.preacher;
   }
-  if(entry.offering){ const off = findByScheduleKey('offering'); if(off) off.content = entry.offering; }
+  if(entry.offering){ for(const off of findAllByScheduleKey('offering')) off.content = entry.offering; }
   setHymn('hymn5', entry.hymn5);
   setHymn('hymn6', entry.hymn6);
   setHymn('hymn7', entry.hymn7);
@@ -10596,7 +10592,7 @@ function snoozeBackupNudge(){
    and the ?v= on the sync.js script tag together on every release (see
    CHANGELOG.md; tests/app.test.js checks they match).
 --------------------------------------------------------------------- */
-const APP_VERSION = '1.1.2';
+const APP_VERSION = '1.1.3';
 document.getElementById('appVersion').textContent = 'v' + APP_VERSION;
 function customAlert(message){
   const cancel = document.getElementById('modalCancel');
