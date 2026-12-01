@@ -18,7 +18,9 @@ function source(name){
 }
 const ctx = { Date, String, Number, isNaN };
 vm.createContext(ctx);
-['addDays', 'localDateISO', 'sundayOnOrAfter', 'addDaysISO', 'parseImportDate', 'escapeAttr', 'jsArgAttr']
+['addDays', 'localDateISO', 'sundayOnOrAfter', 'addDaysISO', 'parseImportDate', 'escapeAttr', 'jsArgAttr',
+ 'computeEaster', 'daysBetween', 'sundayOnOrBefore', 'closestSunday', 'adventSunday', 'isHymnScheduleKey',
+ 'churchYearKey', 'planNextYear', 'nextYearCarriesByDefault']
   .forEach(name => vm.runInContext(source(name), ctx));
 
 let passed = 0, failed = 0;
@@ -58,6 +60,57 @@ const liveVersion = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'versi
 const syncVersion = (html.match(/<script src="sync\.js\?v=([^"]+)"><\/script>/) || [])[1];
 check('version: version.json matches APP_VERSION', liveVersion === appVersion, { appVersion, liveVersion });
 check('version: sync.js is loaded with the release version', syncVersion === appVersion, { appVersion, syncVersion });
+
+// ---- Plan Next Year: each service moves to the same day of the church year ----
+const RCL_DATA = JSON.parse(html.match(/const RCL_DATA = (\{.*\});/)[1]);
+const sundays2026 = Object.keys(RCL_DATA).filter(d => d.startsWith('2026-') && new Date(d + 'T12:00').getDay() === 0);
+const all2026 = {};
+sundays2026.forEach(d => { all2026[d] = { scripture: 'ref ' + d }; });
+const yearPlan = ctx.planNextYear(all2026, 2026, ['scripture']);
+const movedTo = {};
+Object.entries(yearPlan.rows).forEach(([to, e]) => { if(e.scripture) movedTo[e.scripture.slice(4)] = to; });
+sundays2026.forEach(from => {
+  const to = movedTo[from];
+  if(!to || !RCL_DATA[to]) return;
+  check('next year: ' + RCL_DATA[from].name + ' stays ' + RCL_DATA[from].name, RCL_DATA[to].name === RCL_DATA[from].name, { from, to, toName: RCL_DATA[to].name });
+});
+[['2026-01-04', '2027-01-03'], ['2026-01-11', '2027-01-10'], ['2026-02-15', '2027-02-07'], ['2026-03-08', '2027-02-28'],
+ ['2026-04-05', '2027-03-28'], ['2026-05-31', '2027-05-23'], ['2026-10-25', '2027-10-24'], ['2026-11-22', '2027-11-21'],
+ ['2026-11-29', '2027-11-28'], ['2026-12-20', '2027-12-19'], ['2026-12-27', '2027-12-26']].forEach(([from, to]) => {
+  check('next year: ' + from + ' goes to ' + to, movedTo[from] === to, movedTo[from]);
+});
+check('next year: 5th Sunday after the Epiphany has no 2027 match', JSON.stringify(yearPlan.unplaced) === '["2026-02-08"]', yearPlan.unplaced);
+check('next year: every 2027 Sunday has a row', Object.keys(yearPlan.rows).filter(d => new Date(d + 'T12:00').getDay() === 0).length === 52);
+check('next year: Proper 4 (no 2026 match) is an empty row', JSON.stringify(yearPlan.rows['2027-05-30']) === '{}', yearPlan.rows['2027-05-30']);
+const weekdays = ctx.planNextYear({ '2026-02-18': { a: 'ash' }, '2026-04-03': { a: 'good friday' }, '2026-05-14': { a: 'ascension' }, '2026-12-25': { a: 'christmas' }, '2026-07-01': { a: 'july 1' } }, 2026, ['a']);
+const weekdayTo = {};
+Object.entries(weekdays.rows).forEach(([to, e]) => { if(e.a) weekdayTo[e.a] = to; });
+check('next year: holy days move with Easter, fixed days stay put',
+  weekdayTo['ash'] === '2027-02-10' && weekdayTo['good friday'] === '2027-03-26' && weekdayTo['ascension'] === '2027-05-06' && weekdayTo['christmas'] === '2027-12-25' && weekdayTo['july 1'] === '2027-07-01', weekdayTo);
+const carried = ctx.planNextYear({ '2026-03-08': { scripture: 'Ps 95', hymn1: '1 - Hymn', notes: 'x' } }, 2026, ['scripture']);
+check('next year: only chosen columns are carried', JSON.stringify(carried.rows['2027-02-28']) === '{"scripture":"Ps 95"}', carried.rows['2027-02-28']);
+const defaults = [
+  { key: 'scripture', label: 'Scripture' }, { key: 'collect', label: 'Collect' }, { key: 'hymn5', label: 'Hymn 5 (Offering)' },
+  { key: 'lectionaryReader', label: 'Lectionary Reader', kind: 'minister' }, { key: 'sermonText', label: 'Sermon Text' },
+  { key: 'prayerVerse', label: 'Prayer Verse' }, { key: 'benediction', label: 'Benediction' }, { key: 'custom_ot', label: 'Lectionary OT' },
+].map(c => c.key + ':' + ctx.nextYearCarriesByDefault(c)).join(' ');
+check('next year: default carry choices', defaults === 'scripture:true collect:false hymn5:false lectionaryReader:false sermonText:false prayerVerse:true benediction:true custom_ot:false', defaults);
+
+// ---- lectionary data: every Sunday has readings and a collect ----
+const BCP_DATA = JSON.parse(html.match(/const BCP_DATA = (\{.*\});/)[1]);
+const BCP_DATA_TRADITIONAL = JSON.parse(html.match(/const BCP_DATA_TRADITIONAL = (\{.*\});/)[1]);
+vm.runInContext(html.match(/const BCP_EPIPHANY_PROPERS = .*;/)[0].replace('const ', 'var '), ctx);
+Object.assign(ctx, { BCP_DATA, BCP_DATA_TRADITIONAL });
+['bcpCollectName', 'bcpOptionsFor', 'bcpTraditionalOptionsFor'].forEach(name => vm.runInContext(source(name), ctx));
+const noReadings = [], noCollect = [];
+for(let d = '2025-11-30'; d <= '2028-11-26'; d = ctx.addDaysISO(d, 7)){
+  const entry = RCL_DATA[d];
+  if(!entry || !entry.gospel){ noReadings.push(d); continue; }
+  if(!ctx.bcpOptionsFor(entry) || !ctx.bcpTraditionalOptionsFor(entry)) noCollect.push(d + ' ' + entry.name);
+}
+check('lectionary: every Sunday from Advent 2025 to Reign of Christ 2028 has readings', !noReadings.length, noReadings);
+check('lectionary: every Sunday has a collect', !noCollect.length, noCollect);
+check('lectionary: Christmas 2027 has readings and a collect', RCL_DATA['2027-12-25'] && !!ctx.bcpOptionsFor(RCL_DATA['2027-12-25']));
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -3,6 +3,12 @@
 Versions stay below 1.0.0 until the new sync design rolls out; that release will be 1.0.0.
 Last number for fixes, middle number for new features.
 
+## 1.2.0 — 2026-12-01
+
+- New 📅 Next Year button in the Planner copies one year's plan into the next. Each service moves to the same day of the church year (3rd Sunday in Lent to 3rd Sunday in Lent), not the same calendar date. Choose which columns carry over; hymns, the collect, lectionary columns, people, sermon series and notes start blank by default. Every Sunday of the new year gets a row, and cells that already have something in them are left alone. Services with no matching day next year (such as a 5th Sunday after the Epiphany) are listed to copy by hand.
+- The built-in lectionary and collects now cover Year C (Advent 2027 through Reign of Christ 2028), including the 6th and 7th Sundays after the Epiphany, which use the Proper 1 and 2 collects.
+- The Import CSV/Excel window no longer opens hidden behind the Planner.
+
 ## 1.1.3 — 2026-11-30
 
 - When two elements are linked to the same Planner column (for example, the same hymn used twice), both now fill in from the Planner. Before, only the first one did.
